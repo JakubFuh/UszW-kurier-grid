@@ -1,0 +1,16 @@
+map,agent,seed,mean_return,success_rate,mean_steps,mean_collected_packages,best_possible_return,end_reasons
+easy,random,0,-58.9,0.0,40.0,0.11,42.0,{'energy_depleted': 100}
+easy,greedy,0,42.0,1.0,28.0,2.0,42.0,{'success': 100}
+easy,q_learning,0,30.0,1.0,40.0,2.0,42.0,{'success': 100}
+easy,q_learning,1,30.0,1.0,40.0,2.0,42.0,{'success': 100}
+easy,q_learning,2,30.0,1.0,40.0,2.0,42.0,{'success': 100}
+medium,random,0,-43.41,0.0,26.21,0.28,42.0,"{'energy_depleted': 97, 'trap': 3}"
+medium,greedy,0,-22.0,0.0,32.0,3.0,42.0,{'energy_depleted': 100}
+medium,q_learning,0,41.0,1.0,39.0,3.0,42.0,{'success': 100}
+medium,q_learning,1,39.0,1.0,41.0,3.0,42.0,{'success': 100}
+medium,q_learning,2,41.0,1.0,39.0,3.0,42.0,{'success': 100}
+hard,random,0,-51.79,0.0,43.09,1.13,48.0,"{'energy_depleted': 94, 'trap': 6}"
+hard,greedy,0,-41.91,0.0,41.91,2.0,48.0,{'energy_depleted': 100}
+hard,q_learning,0,43.0,1.0,37.0,3.0,48.0,{'success': 100}
+hard,q_learning,1,42.0,1.0,38.0,3.0,48.0,{'success': 100}
+hard,q_learning,2,46.0,1.0,34.0,3.0,48.0,{'success': 100}

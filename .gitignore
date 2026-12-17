@@ -14,6 +14,3 @@ venv/
 *.fdb_latexmk
 .DS_Store
 Thumbs.db
-results/*.png
-results/*.csv
-!results/.gitkeep
