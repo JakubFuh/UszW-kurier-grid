@@ -7,28 +7,54 @@ Projekt z przedmiotu **Uczenie się ze wzmocnieniem** (WEiI PRz, 2026/2027).
 
 ## Opis
 
-Agent-kurier porusza się po mapie siatkowej, zbiera paczki i dostarcza je do bazy.
-Ma ograniczoną energię; po zebraniu określonej liczby paczek część przejść na mapie się zamyka.
-Planowany algorytm: **Q-learning** (ewentualnie porównanie z SARSA) + baseline (losowy / zachłanny).
+Agent-kurier porusza się po mapie siatkowej, zbiera paczki i wraca z nimi do bazy.
+Każdy ruch zużywa energię, którą można odnowić na stacji ładowania. Na mapach są pułapki,
+a na mapie trudnej przejście zamyka się po zebraniu dwóch paczek, więc kolejność zbierania ma znaczenie.
+
+Agenci:
+- **losowy** – losowa akcja w każdym kroku,
+- **zachłanny** – najkrótsza ścieżka (BFS) do najbliższej paczki, potem do bazy,
+- **Q-learning** – tablicowy, polityka epsilon-zachłanna.
+
+## Uruchomienie
+
+```bash
+git clone https://github.com/JakubFuh/UszW-kurier-grid.git
+cd UszW-kurier-grid
+python -m venv .venv
+.venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+
+python -m unittest discover tests                  # testy środowiska
+python src/main.py --map hard --agent q_learning   # uczenie + podgląd jednego epizodu
+python src/main.py --map hard --agent greedy
+python experiments/run_first_version.py            # porównanie agentów na wszystkich mapach
+python experiments/draw_maps.py                    # rysunki map
+```
+
+Opcje `main.py`: `--map {easy,medium,hard}`, `--agent {random,greedy,q_learning}`,
+`--episodes`, `--slip` (prawdopodobieństwo poślizgu), `--seed`.
+
+## Zmiana parametrów
+
+- `src/config.py` – nagrody, limit kroków, poślizg, hiperparametry Q-learningu, ustawienia eksperymentów,
+- `src/maps.py` – mapy (nową mapę dodaje się jako kolejny wpis w słowniku `MAPS`).
 
 ## Struktura repozytorium
 
 ```text
 UszW-kurier-grid/
-|-- src/               # kod środowiska i agentów (w przygotowaniu)
-|-- experiments/       # skrypty eksperymentów (w przygotowaniu)
-|-- report/            # raport LaTeX
-|-- results/           # wyniki eksperymentów
-|-- ai_transcripts/    # dokumentacja wsparcia AI
+|-- src/                 # środowisko, agenci, pętla uczenia
+|   `-- agents/          # agent losowy, zachłanny, Q-learning
+|-- experiments/         # skrypty eksperymentów
+|-- tests/               # testy środowiska
+|-- results/             # wyniki (CSV, wykresy)
+|-- report/              # raport LaTeX (plik główny: szablon_raportu.tex)
+|-- ai_transcripts/      # dokumentacja wsparcia AI
 |-- requirements.txt
 `-- README.md
 ```
 
-## Raport
-
-Wstępnie uzupełnione rozdziały 1–3 znajdują się w katalogu `report/`.
-Kompilacja lokalna lub przez Overleaf (plik główny: `report/szablon_raportu.tex`).
-
 ## Status
 
-Etap E1: wybór tematu, repozytorium, wstępna formalizacja RL/MDP.
+Etap E2: działające środowisko, agenci bazowi, Q-learning, plan eksperymentów i wstępne wyniki.

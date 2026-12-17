@@ -22,7 +22,7 @@ Numer albumu & 179482 \\
 Kierunek/specjalność & Informatyka / Sztuczna inteligencja \\
 Tytuł projektu & Agent-kurier na gridzie z energią i zamykającymi się przejściami \\
 Link do repozytorium & \url{https://github.com/JakubFuh/UszW-kurier-grid} \\
-Data oddania & 12.11.2026 \\
+Data oddania & 17.12.2026 (pierwsza działająca wersja) \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -33,205 +33,482 @@ Data oddania & 12.11.2026 \\
 
 Projekt dotyczy problemu decyzyjnego w dyskretnym środowisku siatkowym (grid).
 Agent wciela się w rolę kuriera poruszającego się po mapie z przeszkodami i pułapkami.
-Jego zadaniem jest zbieranie paczek oraz dostarczanie ich do bazy.
+Jego zadaniem jest zebranie wszystkich paczek rozmieszczonych na mapie i powrót z nimi do bazy.
 
-Agent dysponuje ograniczonym zasobem energii, która maleje wraz z wykonywanymi ruchami.
-Dodatkowo środowisko zawiera zdarzenia dynamiczne: po zebraniu określonej liczby paczek
-wybrane przejścia na mapie zostają zamknięte. Wymusza to planowanie z wyprzedzeniem,
-a nie wyłącznie lokalne dążenie do najbliższej nagrody.
+Agent dysponuje ograniczonym zasobem energii, która maleje o jedną jednostkę przy każdym ruchu.
+Energię można odnowić na stacji ładowania. Dodatkowo środowisko zawiera zdarzenie zależne od
+decyzji agenta: po zebraniu określonej liczby paczek wybrane przejście na mapie zostaje
+na stałe zamknięte. Kolejność zbierania paczek ma więc znaczenie --- zebranie paczek
+w ,,oczywistej'' kolejności (najbliższa jako pierwsza) może odciąć drogę do pozostałych.
 
-W projekcie przewidziano kilka map o różnym poziomie trudności
-(różny układ przeszkód, rozmieszczenie paczek, rozmieszczenie pułapek oraz moment zamykania przejść).
+Przygotowano trzy mapy o rosnącym poziomie trudności (rozdział~\ref{sec:mapy}):
+mapę łatwą (bez pułapek i zamykanych przejść), mapę średnią (pułapki i mało energii,
+konieczne użycie stacji ładowania) oraz mapę trudną (zamykane przejście wymuszające
+odpowiednią kolejność zbierania paczek).
 
 \subsection{Cel agenta}
 
 Celem agenta jest dostarczenie wszystkich paczek do bazy przed wyczerpaniem energii
-i przed przekroczeniem limitu kroków, unikając jednocześnie pułapek oraz zablokowania
-na mapie po zamknięciu przejść.
+i przed przekroczeniem limitu kroków, bez wchodzenia w pułapki.
 
-Działanie agenta uznaje się za skuteczne, gdy w epizodzie:
+Epizod uznaje się za udany, gdy agent stanie na polu bazy, mając zebrane wszystkie paczki.
+Skuteczność agenta mierzona jest przez:
 \begin{itemize}
-    \item wszystkie paczki zostaną zebrane i dostarczone do bazy,
-    \item agent nie wejdzie w pułapkę,
-    \item energia agenta nie spadnie do zera przed ukończeniem zadania,
-    \item nie zostanie przekroczony limit kroków epizodu.
+    \item odsetek udanych epizodów (skuteczność),
+    \item średni zwrot (sumę nagród w epizodzie),
+    \item średnią liczbę kroków w epizodzie,
+    \item odległość od najlepszego możliwego zwrotu, wyznaczonego przez przeszukanie
+    przestrzeni stanów (rozdział~\ref{sec:optimum}).
 \end{itemize}
-
-Dodatkowymi miarami jakości będą m.in. średni zwrot (return), skuteczność osiągania celu
-oraz średnia długość epizodu.
 
 \subsection{Uzasadnienie zastosowania uczenia się ze wzmocnieniem}
 
 Problem nadaje się do uczenia się ze wzmocnieniem, ponieważ:
 \begin{itemize}
-    \item decyzje są podejmowane sekwencyjnie --- w każdym kroku agent wybiera kierunek ruchu;
-    \item decyzje wpływają na przyszły stan środowiska --- zmieniają pozycję agenta, poziom energii,
-    liczbę zebranych paczek oraz (po osiągnięciu progu) dostępność przejść na mapie;
-    \item istotny jest wynik długoterminowy --- zebranie najbliższej paczki może później uniemożliwić
-    powrót do bazy po zamknięciu przejść lub doprowadzić do wyczerpania energii;
-    \item zastosowanie agenta uczącego się jest uzasadnione, ponieważ optymalna strategia zależy
-    od układu mapy, kolejności zbierania paczek i zarządzania energią, a nie da się jej w prosty sposób
-    sprowadzić do jednorazowej klasyfikacji lub statycznej optymalizacji.
+    \item \textbf{decyzje są podejmowane sekwencyjnie} --- w każdym kroku agent wybiera
+    kierunek ruchu, a wynik zależy od całej sekwencji ruchów;
+    \item \textbf{decyzje wpływają na przyszły stan środowiska} --- zmieniają pozycję agenta,
+    poziom energii, zbiór zebranych paczek oraz (po przekroczeniu progu) dostępność przejścia;
+    \item \textbf{istotny jest wynik długoterminowy} --- zebranie najbliższej paczki daje
+    natychmiastową nagrodę, ale może później zamknąć drogę do pozostałych paczek albo
+    doprowadzić do wyczerpania energii daleko od stacji ładowania;
+    \item \textbf{prosta heurystyka nie wystarcza} --- agent zachłanny (najbliższa paczka
+    jako pierwsza) przegrywa na mapie średniej i trudnej (rozdział~\ref{sec:wstepne-wyniki}),
+    a agent uczący się poznaje konsekwencje kolejności działań wyłącznie na podstawie nagród,
+    bez ręcznie zakodowanej wiedzy o zamykanym przejściu czy stacji ładowania.
 \end{itemize}
 
 \section{Formalizacja problemu RL/MDP}
 
 \subsection{Agent i środowisko}
 
-\textbf{Agent:} kurier poruszający się po dyskretnej siatce.\\
-\textbf{Środowisko:} mapa gridowa zawierająca pola wolne, przeszkody, pułapki, paczki, bazę
-oraz przejścia, które mogą zostać zamknięte w trakcie epizodu.
+\textbf{Agent:} kurier poruszający się po dyskretnej siatce o czterech kierunkach ruchu.\\
+\textbf{Środowisko:} mapa złożona z pól: ściana (\texttt{\#}), wolne pole (\texttt{.}),
+baza (\texttt{S}), paczka (\texttt{P}), pułapka (\texttt{T}), zamykane przejście (\texttt{D})
+oraz stacja ładowania (\texttt{C}).
 
-Interakcja w jednym kroku epizodu przebiega następująco:
+Jeden krok interakcji przebiega następująco:
 \begin{enumerate}
-    \item agent obserwuje bieżący stan (lub obserwację),
-    \item wybiera akcję ruchu,
-    \item środowisko aktualizuje pozycję agenta, energię oraz ewentualnie stan paczek/przejść,
-    \item środowisko zwraca nagrodę $r_t$ oraz informację o zakończeniu epizodu.
+    \item agent otrzymuje bieżący stan $s_t$ i wybiera akcję $a_t$,
+    \item z prawdopodobieństwem $p_{\text{slip}}$ (domyślnie $0$) wykonywana jest inna, losowa akcja (poślizg),
+    \item jeżeli pole docelowe jest dostępne, agent się przemieszcza; w przeciwnym razie pozostaje w miejscu,
+    \item energia maleje o $1$,
+    \item środowisko obsługuje pole, na którym stoi agent: pułapkę, paczkę, stację ładowania, bazę,
+    \item środowisko zwraca nowy stan $s_{t+1}$, nagrodę $r_t$ oraz informację, czy epizod się zakończył.
 \end{enumerate}
 
 \subsection{Stan lub obserwacja}
 
-W projekcie przyjmuje się pełną obserwowalność stanu (MDP).
-Agent ma dostęp do informacji wystarczających do określenia aktualnej sytuacji na mapie.
+Środowisko jest w pełni obserwowalne (MDP). Stan ma postać krotki:
+\begin{equation}
+    s_t = (\text{wiersz},\ \text{kolumna},\ \text{energia},\ \text{maska zebranych paczek}).
+\end{equation}
 
 \begin{center}
 \begin{tabular}{p{0.30\textwidth}p{0.60\textwidth}}
 \toprule
-Składowa stanu/obserwacji & Znaczenie \\
+Składowa stanu & Znaczenie \\
 \midrule
-Pozycja agenta $(x, y)$ & Aktualne położenie kuriera na siatce \\
-Energia $e$ & Pozostały zasób energii agenta \\
-Maska / zbiór paczek & Informacja, które paczki zostały już zebrane \\
-Flaga zamknięcia przejść & Czy zdarzenie zamknięcia przejść już wystąpiło \\
-Pozycja bazy & Położenie punktu dostawy (stałe dla danej mapy) \\
+wiersz, kolumna & Aktualne położenie kuriera na siatce \\
+energia & Pozostała energia, liczba całkowita od $0$ do $E_{\max}$ \\
+maska zebranych paczek & Liczba binarna; bit $i$ równy $1$ oznacza, że paczka $i$ została zebrana \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-W implementacji stan będzie reprezentowany w formie dyskretnej, dogodnej dla algorytmu
-tablicowego (Q-learning). Szczegóły kodowania stanu mogą zostać doprecyzowane po pierwszych testach środowiska.
+Pozostałe informacje nie muszą być częścią stanu, ponieważ wynikają z powyższych:
+układ mapy, położenie bazy i stacji ładowania są stałe dla danej mapy, a to, czy przejście
+jest zamknięte, zależy wyłącznie od liczby zebranych paczek (czyli od maski).
+Dzięki temu stan spełnia własność Markowa.
+
+Liczba stanów jest ograniczona przez
+$|\mathcal{S}| \le N_{\text{pól}} \cdot (E_{\max}+1) \cdot 2^{N_{\text{paczek}}}$,
+co daje odpowiednio $3936$, $6600$ i $9920$ stanów dla map łatwej, średniej i trudnej.
+Jest to rozmiar odpowiedni dla metod tablicowych.
 
 \subsection{Akcje}
 
-Zbiór akcji jest dyskretny i obejmuje ruchy ortogonalne po siatce.
-Próba wejścia w przeszkodę, poza mapę albo w zamknięte przejście nie zmienia pozycji agenta
-(akcja jest nieskuteczna), ale zużywa energię i generuje karę za krok.
+Zbiór akcji jest dyskretny i taki sam we wszystkich stanach:
 
 \begin{center}
 \begin{tabular}{p{0.30\textwidth}p{0.60\textwidth}}
 \toprule
 Akcja & Opis \\
 \midrule
-\texttt{UP} & Ruch o jedno pole w górę \\
-\texttt{DOWN} & Ruch o jedno pole w dół \\
-\texttt{LEFT} & Ruch o jedno pole w lewo \\
-\texttt{RIGHT} & Ruch o jedno pole w prawo \\
+\texttt{UP} (0) & Ruch o jedno pole w górę \\
+\texttt{DOWN} (1) & Ruch o jedno pole w dół \\
+\texttt{LEFT} (2) & Ruch o jedno pole w lewo \\
+\texttt{RIGHT} (3) & Ruch o jedno pole w prawo \\
 \bottomrule
 \end{tabular}
 \end{center}
 
+Wszystkie akcje są dozwolone w każdym stanie. Ruch w ścianę, poza mapę albo w zamknięte
+przejście nie zmienia pozycji agenta, ale zużywa energię i jest karany jak zwykły krok.
+Dzięki temu agent sam uczy się unikać bezużytecznych ruchów, a środowisko nie musi
+zwracać listy dozwolonych akcji. Podanie akcji spoza zbioru $\{0,1,2,3\}$ jest błędem programu.
+
 \subsection{Funkcja nagrody}
 
-Wstępna funkcja nagrody (do weryfikacji eksperymentalnej):
-
+Nagroda w kroku $t$ jest sumą składników zależnych od zdarzeń w tym kroku:
 \begin{equation}
-    r_t =
-    \begin{cases}
-        +10 & \text{zebranie paczki}, \\
-        +50 & \text{dostarczenie wszystkich paczek do bazy (sukces)}, \\
-        -20 & \text{wejście w pułapkę}, \\
-        -20 & \text{wyczerpanie energii}, \\
-        -1 & \text{każdy wykonany krok}, \\
-        0 & \text{w pozostałych przypadkach}.
-    \end{cases}
+    r_t = -1
+    + 10 \cdot \mathbf{1}[\text{zebrano nową paczkę}]
+    + 50 \cdot \mathbf{1}[\text{sukces}]
+    - 20 \cdot \mathbf{1}[\text{pułapka}]
+    - 20 \cdot \mathbf{1}[\text{brak energii}],
 \end{equation}
+gdzie $\mathbf{1}[\cdot]$ wynosi $1$, gdy zdarzenie zaszło w danym kroku, a $0$ w przeciwnym razie.
 
-Uzasadnienie:
 \begin{itemize}
-    \item nagroda dodatnia za zebranie paczki motywuje do realizacji zadania cząstkowego,
-    \item duża nagroda końcowa za sukces premiuje ukończenie całego epizodu,
-    \item kary za pułapkę i wyczerpanie energii zniechęcają do ryzykownych strategii,
-    \item kara za krok zachęca do krótszych tras i lepszego zarządzania energią,
-    \item wartości nagród będą ewentualnie korygowane, jeśli okaże się, że agent uczy się
-    niepożądanego zachowania (np. zbiera paczki, ale nie wraca do bazy).
+    \item \textbf{Kara za krok ($-1$)} --- zachęca do krótkich tras. Bez niej agent nie miałby
+    powodu oszczędzać energii, dopóki jej nie zabraknie.
+    \item \textbf{Nagroda za paczkę ($+10$)} --- nagroda pośrednia, ułatwia uczenie, ponieważ
+    sygnał pojawia się wcześniej niż przy samym sukcesie. Jest przyznawana tylko raz dla
+    każdej paczki, więc nie da się jej ,,farmić''.
+    \item \textbf{Nagroda za sukces ($+50$)} --- większa niż suma nagród za paczki, aby zebranie
+    paczek bez powrotu do bazy było wyraźnie gorsze od ukończenia zadania.
+    \item \textbf{Kary za pułapkę i brak energii ($-20$)} --- porażki. Przy tej wartości
+    zebranie wszystkich paczek i przegrana nadal daje lepszy wynik niż przegrana bez paczek,
+    co zachowuje sensowny gradient postępu.
 \end{itemize}
+
+Nie występują twarde ograniczenia akcji; ograniczenia (energia, limit kroków) są modelowane
+przez zakończenie epizodu i kary.
+
+\textbf{Ryzyko niepożądanego zachowania.} Na mapach ze stacją ładowania agent może krążyć
+bez końca, odnawiając energię. Wtedy epizod kończy się limitem kroków z bardzo niskim zwrotem
+(około $-200$), niższym niż przy szybkim wyczerpaniu energii (około $-20$ do $-60$).
+Oznacza to, że funkcja nagrody pośrednio ,,woli'' szybką porażkę od długiego błądzenia.
+Nie jest to sprzeczne z celem zadania, ale wpływa na przebieg uczenia
+(widoczny spadek zwrotu w środkowej fazie uczenia na mapie trudnej, rys.~\ref{fig:krzywe}).
+Warianty nagrody zostaną porównane w eksperymencie E6.
 
 \subsection{Warunki zakończenia epizodu}
 
-Epizod kończy się, gdy zachodzi którakolwiek z sytuacji:
-\begin{itemize}
-    \item sukces --- wszystkie paczki zostały dostarczone do bazy,
-    \item porażka --- agent wszedł w pułapkę,
-    \item porażka --- energia agenta spadła do zera,
-    \item porażka --- przekroczono maksymalną liczbę kroków w epizodzie.
-\end{itemize}
+Epizod kończy się w jednej z czterech sytuacji (sprawdzanych w tej kolejności):
+\begin{enumerate}
+    \item \textbf{pułapka} --- agent wszedł na pole \texttt{T} (porażka, zakończenie właściwe),
+    \item \textbf{sukces} --- agent stoi na bazie i ma zebrane wszystkie paczki (zakończenie właściwe),
+    \item \textbf{brak energii} --- energia spadła do $0$ (porażka, zakończenie właściwe),
+    \item \textbf{limit kroków} --- wykonano $200$ kroków (przerwanie epizodu).
+\end{enumerate}
+
+Sukces jest sprawdzany przed brakiem energii, więc dotarcie do bazy ze wszystkimi paczkami
+w ostatnim kroku przed wyczerpaniem energii liczy się jako sukces. Stacja ładowania odnawia
+energię po odjęciu kosztu kroku, więc wejście na nią z ostatnią jednostką energii ratuje agenta.
+
+W kodzie rozróżniono zakończenie właściwe (\texttt{terminated}) i przerwanie przez limit
+kroków (\texttt{truncated}). Jest to ważne dla Q-learningu: limit kroków nie jest częścią
+zadania, więc w aktualizacji wartości po przerwaniu nadal uwzględnia się wartość następnego stanu.
 
 \subsection{Założenia i ograniczenia środowiska}
 
-Na obecnym etapie przyjmuje się następujące założenia:
 \begin{itemize}
-    \item środowisko jest w pełni obserwowalne,
-    \item mapa jest dyskretna i skończona,
-    \item przeszkody są statyczne; dynamiczne są wyłącznie zamykane przejścia,
-    \item energia maleje o stałą wartość przy każdym kroku,
-    \item nie modeluje się fizyki ciągłej ani częściowej obserwowalności (POMDP),
-    \item szczegóły parametrów (rozmiar map, próg zamykania przejść, limity energii)
-    zostaną doprecyzowane podczas implementacji środowiska.
+    \item Środowisko jest w pełni obserwowalne, a mapa jest dyskretna i skończona.
+    \item W wariancie podstawowym środowisko jest deterministyczne ($p_{\text{slip}} = 0$);
+    poślizg jest zaimplementowany i będzie badany w eksperymencie E5.
+    \item Ściany i pułapki są statyczne; jedynym elementem dynamicznym jest zamykane przejście,
+    które zamyka się na stałe po zebraniu określonej liczby paczek.
+    \item Agent ma nieograniczoną pojemność --- może nieść wszystkie paczki jednocześnie
+    i dostarcza je razem, wracając do bazy.
+    \item Każdy krok kosztuje tyle samo energii; stacja ładowania odnawia energię do maksimum
+    i może być używana wielokrotnie.
+    \item Mapy są ustalone (nie generowane losowo), więc agent uczy się polityki dla konkretnej
+    mapy i nie generalizuje na nowe układy. Jest to świadome uproszczenie właściwe dla metod tablicowych.
 \end{itemize}
-
-Planowany algorytm uczenia: \textbf{Q-learning}, z możliwością późniejszego porównania z SARSA.
-Jako agentów bazowych przewiduje się agenta losowego oraz agenta zachłannego
-(np. idź w stronę najbliższej paczki / bazy).
 
 \section{Implementacja}
 
-\textit{Sekcja do uzupełnienia w kolejnych etapach projektu.}
+Projekt jest napisany w Pythonie 3 bez zewnętrznych bibliotek do uczenia ze wzmocnieniem.
+Biblioteka \texttt{matplotlib} służy wyłącznie do wykresów. Wszystkie parametry znajdują się
+w jednym pliku \texttt{src/config.py}, a mapy w \texttt{src/maps.py}, dzięki czemu
+eksperymenty można zmieniać bez modyfikowania logiki środowiska i agentów.
 
 \subsection{Struktura repozytorium}
 
 \begin{verbatim}
 UszW-kurier-grid/
 |-- src/
+|   |-- config.py               parametry srodowiska, uczenia, eksperymentow
+|   |-- maps.py                 definicje map
+|   |-- courier_environment.py  srodowisko (reset, step, render)
+|   |-- training.py             petla epizodu, uczenie, ewaluacja
+|   |-- shortest_solution.py    najkrotsze rozwiazanie mapy (BFS)
+|   |-- main.py                 uruchomienie agenta i podglad epizodu
+|   `-- agents/
+|       |-- random_agent.py
+|       |-- greedy_agent.py
+|       `-- q_learning_agent.py
 |-- experiments/
-|-- report/
-|-- results/
-|-- ai_transcripts/
+|   |-- run_first_version.py    porownanie agentow na wszystkich mapach
+|   `-- draw_maps.py            rysunki map
+|-- tests/
+|   `-- test_courier_environment.py
+|-- results/                    wyniki (CSV, wykresy)
+|-- report/                     raport LaTeX
+|-- ai_transcripts/             dokumentacja wsparcia AI
 |-- requirements.txt
 `-- README.md
 \end{verbatim}
 
 \subsection{Środowisko}
 
-Do uzupełnienia po implementacji środowiska (\texttt{reset}, \texttt{step}).
+Środowisko jest zaimplementowane w klasie \texttt{CourierEnvironment}
+(plik \texttt{courier\_environment.py}) z interfejsem wzorowanym na bibliotece Gymnasium:
+\begin{itemize}
+    \item \texttt{reset(seed)} --- ustawia agenta na bazie z pełną energią i pustą maską paczek,
+    zwraca stan początkowy; opcjonalne ziarno ustala generator losowy (poślizg),
+    \item \texttt{step(action)} --- wykonuje krok opisany w rozdziale 3.1 i zwraca
+    \texttt{(next\_state, reward, terminated, truncated, info)}; słownik \texttt{info}
+    zawiera listę zdarzeń (np.\ \texttt{package\_collected}, \texttt{charged},
+    \texttt{bumped\_into\_wall}), przyczynę zakończenia oraz liczbę zebranych paczek,
+    \item \texttt{render()} --- zwraca tekstowy obraz mapy z pozycją agenta, energią i liczbą paczek.
+\end{itemize}
 
-\subsection{Agent bazowy}
+Stan jest reprezentowany przez niemutowalną krotkę nazwaną \texttt{CourierState}, dzięki czemu
+może być bezpośrednio kluczem w tablicy Q. Wywołanie \texttt{step} po zakończeniu epizodu
+lub z niedozwoloną akcją zgłasza wyjątek, co chroni przed cichymi błędami w pętli uczenia.
 
-Do uzupełnienia: agent losowy oraz agent zachłanny.
+Poprawność środowiska sprawdza 12 testów jednostkowych (\texttt{tests/}), obejmujących
+m.in.\ ruch w ścianę, wyczerpanie energii, wejście w pułapkę, jednokrotną nagrodę za paczkę,
+zamknięcie przejścia, stację ładowania, limit kroków, poślizg oraz rozwiązywalność każdej mapy.
 
-\subsection{Agent uczący się}
+\subsubsection{Mapy}
+\label{sec:mapy}
 
-Do uzupełnienia: Q-learning (ewentualnie porównanie z SARSA).
-
-\section{Plan eksperymentów}
-
-\textit{Sekcja do uzupełnienia w kolejnych etapach projektu.}
+\begin{figure}[h]
+    \centering
+    \begin{minipage}{0.30\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/map_easy.png}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/map_medium.png}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.36\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/map_hard.png}
+    \end{minipage}
+    \caption{Mapy: łatwa, średnia i trudna. S --- baza, P --- paczka, T --- pułapka,
+    C --- stacja ładowania, D --- przejście zamykane po zebraniu 2 paczek.}
+    \label{fig:mapy}
+\end{figure}
 
 \begin{center}
-\begin{tabular}{p{0.24\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\begin{tabular}{p{0.12\textwidth}p{0.10\textwidth}p{0.10\textwidth}p{0.56\textwidth}}
 \toprule
-Eksperyment & Co jest zmieniane? & Co jest mierzone? \\
+Mapa & $E_{\max}$ & Paczki & Główna trudność \\
 \midrule
-E1 & Do uzupełnienia & Do uzupełnienia \\
-E2 & Do uzupełnienia & Do uzupełnienia \\
-E3 & Do uzupełnienia & Do uzupełnienia \\
+\texttt{easy} & 40 & 2 & Brak; sprawdzenie, czy agent w ogóle uczy się zadania \\
+\texttt{medium} & 24 & 3 & Za mało energii na zebranie paczek bez ładowania; pułapki obok paczek \\
+\texttt{hard} & 30 & 3 & Przejście \texttt{D} zamyka się po 2 paczkach --- dalszą paczkę trzeba zebrać jako pierwszą \\
 \bottomrule
 \end{tabular}
 \end{center}
 
+Na mapie trudnej jedyna droga do prawej części mapy prowadzi przez przejście \texttt{D}.
+Jeżeli agent zbierze najpierw dwie bliskie paczki, przejście zamyka się i trzecia paczka
+staje się nieosiągalna. Jeżeli zbierze jedną bliską paczkę, a potem daleką, przejście zamyka się,
+gdy agent jest po prawej stronie, i nie może on wrócić do bazy. Jedyną poprawną strategią jest
+zebranie dalekiej paczki jako pierwszej.
+
+\subsubsection{Najlepszy możliwy wynik}
+\label{sec:optimum}
+
+Moduł \texttt{shortest\_solution.py} wyszukuje najkrótszy udany epizod przeszukiwaniem wszerz (BFS)
+po pełnej przestrzeni stanów (pozycja, energia, maska paczek). Służy on do sprawdzenia,
+że każda mapa jest rozwiązywalna, oraz do wyznaczenia najlepszego możliwego zwrotu
+w wariancie deterministycznym. Nie jest to agent porównawczy, tylko punkt odniesienia:
+korzysta z pełnego modelu środowiska, którego agent RL nie zna.
+
+\begin{center}
+\begin{tabular}{p{0.20\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\toprule
+Mapa & Najkrótszy epizod [kroki] & Najlepszy zwrot \\
+\midrule
+\texttt{easy} & 28 & 42 \\
+\texttt{medium} & 38 & 42 \\
+\texttt{hard} & 32 & 48 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Agent bazowy}
+
+Zaimplementowano dwa agenty bazowe:
+\begin{itemize}
+    \item \textbf{Agent losowy} (\texttt{RandomAgent}) --- w każdym kroku wybiera jedną z czterech
+    akcji z równym prawdopodobieństwem. Wyznacza dolną granicę wyników.
+    \item \textbf{Agent zachłanny} (\texttt{GreedyAgent}) --- heurystyka ze znajomością mapy.
+    W każdym kroku wyznacza algorytmem BFS najkrótszą ścieżkę (omijającą pułapki i uwzględniającą
+    aktualny stan przejścia) do najbliższej niezebranej paczki, a po zebraniu wszystkich --- do bazy,
+    i wykonuje pierwszy ruch tej ścieżki. Nie uwzględnia energii, stacji ładowania ani tego, że
+    przejście może się zamknąć. Gdy żaden cel nie jest osiągalny, wykonuje losowy ruch.
+\end{itemize}
+
+Agent zachłanny jest uczciwym i wymagającym punktem odniesienia: ma pełną wiedzę o mapie
+(której agent RL nie ma) i na mapie łatwej osiąga wynik optymalny. Przegrywa wyłącznie tam,
+gdzie potrzebne jest przewidywanie dalszych konsekwencji --- co jest dokładnie tą cechą problemu,
+którą ma pokazać agent uczący się.
+
+\subsection{Agent uczący się}
+
+Zastosowano tablicowy algorytm \textbf{Q-learning} (\texttt{QLearningAgent}).
+Po każdym kroku wartość akcji jest aktualizowana zgodnie z regułą:
+\begin{equation}
+    Q(s_t,a_t) \leftarrow Q(s_t,a_t) + \alpha \left[ y_t - Q(s_t,a_t) \right],
+    \qquad
+    y_t =
+    \begin{cases}
+        r_t, & \text{gdy epizod zakończył się właściwie (\texttt{terminated})},\\
+        r_t + \gamma \max_{a'} Q(s_{t+1},a'), & \text{w przeciwnym razie.}
+    \end{cases}
+\end{equation}
+
+\textbf{Reprezentacja tablicy Q.} Tablica Q jest słownikiem: kluczem jest stan
+\texttt{CourierState}, a wartością lista czterech liczb (po jednej dla każdej akcji).
+Wpis tworzony jest przy pierwszej wizycie w stanie z wartościami początkowymi równymi $0$.
+Ponieważ niemal wszystkie zwroty są ujemne (kara za krok), wartość $0$ działa jak
+optymistyczna inicjalizacja i dodatkowo zachęca do odwiedzania nowych stanów.
+Po uczeniu tablica zawiera ok.\ $1600$, $2000$ i $5400$ odwiedzonych stanów
+(odpowiednio dla map łatwej, średniej i trudnej).
+
+\textbf{Eksploracja.} W fazie uczenia stosowana jest polityka $\varepsilon$-zachłanna.
+Wartość $\varepsilon$ maleje liniowo od $\varepsilon_{\text{start}}$ do $\varepsilon_{\text{end}}$
+w ciągu pierwszych $80\%$ epizodów, a potem pozostaje stała:
+\begin{equation}
+    \varepsilon_k = \varepsilon_{\text{start}} + \min\left(1, \frac{k}{0{,}8 N}\right)
+    (\varepsilon_{\text{end}} - \varepsilon_{\text{start}}),
+\end{equation}
+gdzie $k$ to numer epizodu, a $N$ to liczba epizodów uczenia. Przy kilku akcjach o tej samej
+największej wartości Q wybierana jest losowa z nich.
+
+\textbf{Faza uczenia i ewaluacji} są rozdzielone: w ewaluacji agent nie aktualizuje tablicy Q
+i zawsze wybiera najlepszą akcję ($\varepsilon = 0$).
+
+\begin{center}
+\begin{tabular}{p{0.40\textwidth}p{0.20\textwidth}p{0.30\textwidth}}
+\toprule
+Hiperparametr & Wartość & Nazwa w \texttt{config.py} \\
+\midrule
+Liczba epizodów uczenia $N$ & 20\,000 & \texttt{number\_of\_training\_episodes} \\
+Współczynnik uczenia $\alpha$ & 0,5 & \texttt{learning\_rate} \\
+Współczynnik dyskontowania $\gamma$ & 0,99 & \texttt{discount\_factor} \\
+$\varepsilon_{\text{start}}$ / $\varepsilon_{\text{end}}$ & 1,0 / 0,05 & \texttt{epsilon\_start} / \texttt{epsilon\_end} \\
+Część epizodów z malejącym $\varepsilon$ & 0,8 & \texttt{epsilon\_decay\_fraction} \\
+Limit kroków epizodu & 200 & \texttt{maximum\_steps\_per\_episode} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Wartości $N = 20\,000$ i $\alpha = 0{,}5$ dobrano po wstępnym uruchomieniu: przy
+$N = 5000$ i $\alpha = 0{,}1$ agent nie nauczył się rozwiązywać map średniej i trudnej,
+a przy $N = 20\,000$ i $\alpha = 0{,}1$ nadal nie rozwiązywał mapy trudnej
+(rozdział~\ref{sec:wstepne-wyniki}). Wysoka wartość $\alpha$ jest uzasadniona tym,
+że w wariancie podstawowym środowisko jest deterministyczne.
+Algorytm SARSA zostanie dodany jako porównanie w kolejnym etapie (eksperyment E7).
+
+\section{Plan eksperymentów}
+
+Wszystkie eksperymenty są uruchamiane skryptami z katalogu \texttt{experiments/},
+a wyniki zapisywane w \texttt{results/} (tabela CSV oraz wykresy PNG).
+
+\begin{center}
+\begin{tabular}{p{0.08\textwidth}p{0.40\textwidth}p{0.42\textwidth}}
+\toprule
+Eksp. & Co jest zmieniane? & Co jest mierzone? \\
+\midrule
+E1 & Agent: losowy, zachłanny, Q-learning; wszystkie mapy & Skuteczność, średni zwrot, długość epizodu, przyczyny porażek, odległość od optimum \\
+E2 & Współczynnik uczenia $\alpha \in \{0{,}1;\ 0{,}3;\ 0{,}5;\ 0{,}9\}$ & Szybkość uczenia (epizod, od którego skuteczność $> 90\%$), wynik końcowy \\
+E3 & Liczba epizodów i harmonogram $\varepsilon$ (\texttt{epsilon\_end}, \texttt{epsilon\_decay\_fraction}) & Krzywe uczenia, wynik końcowy, odległość od optimum \\
+E4 & Współczynnik dyskontowania $\gamma \in \{0{,}9;\ 0{,}95;\ 0{,}99\}$ & Czy agent ,,widzi'' konsekwencję zamknięcia przejścia na mapie trudnej \\
+E5 & Poślizg $p_{\text{slip}} \in \{0;\ 0{,}05;\ 0{,}1;\ 0{,}2\}$ & Skuteczność, liczba wejść w pułapki, czy agent wybiera bezpieczniejsze trasy \\
+E6 & Funkcja nagrody: bez kary za krok, bez nagrody za paczkę, kara za limit kroków & Skuteczność, długość tras, niepożądane zachowania \\
+E7 & Algorytm: Q-learning i SARSA & Krzywe uczenia, zachowanie przy pułapkach (z poślizgiem) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Liczba epizodów uczenia:} domyślnie $20\,000$ na jedno uczenie (ok.\ 2--3\,s na mapę).\\
+\textbf{Powtórzenia:} każde uczenie Q-learning powtarzane jest dla 3 ziaren losowych
+($0, 1, 2$); w wersji końcowej planowane jest 5 ziaren. Wyniki podawane są jako średnia
+i rozrzut między ziarnami.\\
+\textbf{Ewaluacja:} 100 epizodów bez eksploracji i bez uczenia. W wariancie deterministycznym
+wszystkie epizody ewaluacji wyuczonej polityki są identyczne, dlatego rozrzut wyników pochodzi
+z różnych ziaren uczenia; w eksperymencie E5 (poślizg) wyniki ewaluacji są już losowe.\\
+\textbf{Metryki:} skuteczność, średni zwrot, średnia długość epizodu, średnia liczba zebranych
+paczek, liczba porażek według przyczyny (pułapka, energia, limit kroków), różnica względem
+najlepszego możliwego zwrotu.\\
+\textbf{Porównanie z agentem bazowym:} każda tabela wyników zawiera agenta losowego
+i zachłannego, ocenianych na tych samych mapach i tą samą liczbą epizodów.\\
+\textbf{Wykresy:} krzywe uczenia (średnia krocząca zwrotu i skuteczności, okno 500 epizodów)
+dla każdego ziarna z linią najlepszego możliwego zwrotu; wykresy słupkowe porównujące agentów;
+wykresy wpływu parametrów (E2--E6).
+
+\subsection{Wstępne wyniki (eksperyment E1, pierwsza wersja)}
+\label{sec:wstepne-wyniki}
+
+Pierwsze uruchomienie eksperymentu E1 (skrypt \texttt{experiments/run\_first\_version.py},
+hiperparametry z tabeli w rozdziale 4.4) potwierdza, że środowisko i agenci działają.
+Dla Q-learningu podano średnią z 3 ziaren; agent losowy oceniany był przez 100 epizodów.
+
+\begin{center}
+\begin{tabular}{p{0.11\textwidth}p{0.17\textwidth}p{0.17\textwidth}p{0.17\textwidth}p{0.20\textwidth}}
+\toprule
+Mapa & Agent & Średni zwrot & Skuteczność & Śr.\ liczba kroków \\
+\midrule
+\texttt{easy} & losowy & $-58{,}9$ & 0\% & 40,0 \\
+ & zachłanny & $42{,}0$ & 100\% & 28,0 \\
+ & Q-learning & $30{,}0$ & 100\% & 40,0 \\
+ & \textit{optimum} & \textit{42} & & \textit{28} \\
+\midrule
+\texttt{medium} & losowy & $-43{,}4$ & 0\% & 26,2 \\
+ & zachłanny & $-22{,}0$ & 0\% & 32,0 \\
+ & Q-learning & $40{,}3$ & 100\% & 39,7 \\
+ & \textit{optimum} & \textit{42} & & \textit{38} \\
+\midrule
+\texttt{hard} & losowy & $-51{,}8$ & 0\% & 43,1 \\
+ & zachłanny & $-41{,}9$ & 0\% & 41,9 \\
+ & Q-learning & $43{,}7$ & 100\% & 36,3 \\
+ & \textit{optimum} & \textit{48} & & \textit{32} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/learning_curve_hard.png}
+    \caption{Krzywe uczenia Q-learningu na mapie trudnej dla 3 ziaren:
+    średnia krocząca zwrotu (po lewej) i skuteczności (po prawej), okno 500 epizodów.
+    Linia przerywana oznacza najlepszy możliwy zwrot.}
+    \label{fig:krzywe}
+\end{figure}
+
+Wstępne obserwacje (do rozwinięcia w rozdziałach 6 i 7):
+\begin{itemize}
+    \item Na mapie średniej agent zachłanny zawsze wyczerpuje energię, bo nie korzysta ze stacji
+    ładowania. Na mapie trudnej zbiera dwie bliskie paczki, przejście się zamyka i agent błądzi do
+    wyczerpania energii. Q-learning rozwiązuje obie mapy we wszystkich 3 uczeniach, osiągając
+    zwrot bliski optymalnemu ($40{,}3$ wobec $42$ oraz $43{,}7$ wobec $48$).
+    \item Na mapie łatwej Q-learning jest \textbf{gorszy} od agenta zachłannego: kończy zadanie,
+    ale trasą o 12 kroków dłuższą od optymalnej, zużywając całą energię. Prawdopodobną przyczyną
+    jest energia w stanie --- każdy poziom energii to osobny stan, więc agent musi osobno nauczyć
+    się wartości tej samej pozycji przy różnej energii, a krótsza trasa nie została dostatecznie
+    zbadana. Zostanie to sprawdzone w eksperymencie E3.
+    \item Na mapie trudnej skuteczność rośnie gwałtownie dopiero ok.\ 17\,500 epizodu, gdy
+    $\varepsilon$ zbliża się do minimum (rys.~\ref{fig:krzywe}). Rozwiązanie wymaga długiej,
+    precyzyjnej sekwencji ruchów, której losowa eksploracja praktycznie nie trafia.
+    Przy $\alpha = 0{,}1$ (zamiast $0{,}5$) agent w ogóle nie rozwiązał mapy trudnej
+    w $20\,000$ epizodach, co motywuje eksperymenty E2 i E3.
+\end{itemize}
+
 \section{Wyniki}
 
-\textit{Sekcja do uzupełnienia po przeprowadzeniu eksperymentów.}
+\textit{Sekcja do uzupełnienia po przeprowadzeniu wszystkich eksperymentów z planu.}
 
 \section{Analiza i wnioski}
 
@@ -239,34 +516,56 @@ E3 & Do uzupełnienia & Do uzupełnienia \\
 
 \section{Instrukcja uruchomienia}
 
-\textit{Sekcja do uzupełnienia po przygotowaniu uruchamialnej wersji projektu.}
+\begin{verbatim}
+git clone https://github.com/JakubFuh/UszW-kurier-grid.git
+cd UszW-kurier-grid
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m unittest discover tests
+python src/main.py --map hard --agent q_learning
+python src/main.py --map hard --agent greedy
+python experiments/run_first_version.py
+python experiments/draw_maps.py
+\end{verbatim}
+
+Skrypt \texttt{main.py} uczy (dla Q-learningu) i pokazuje krok po kroku jeden epizod wybranego
+agenta. Dostępne opcje: \texttt{--map} (\texttt{easy}, \texttt{medium}, \texttt{hard}),
+\texttt{--agent} (\texttt{random}, \texttt{greedy}, \texttt{q\_learning}),
+\texttt{--episodes}, \texttt{--slip}, \texttt{--seed}.
+Wyniki eksperymentu zapisywane są w katalogu \texttt{results/}
+(\texttt{first\_version\_summary.csv}, \texttt{learning\_curve\_<mapa>.png}).
+Parametry zmienia się w pliku \texttt{src/config.py}, a mapy w \texttt{src/maps.py}.
 
 \section{Wsparcie AI}
 
-Na etapie przygotowania propozycji tematu i wstępnej formalizacji korzystano ze wsparcia AI
-(Cursor / Composer) do konsultacji pomysłu projektowego oraz redakcji treści rozdziałów 1--3.
-Transkrypty rozmów będą przechowywane w katalogu \texttt{ai\_transcripts/} repozytorium.
-Szczegółowa tabela użycia AI będzie uzupełniana na bieżąco w trakcie realizacji projektu.
-
 \begin{center}
-\begin{tabular}{p{0.13\textwidth}p{0.19\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
+\begin{tabular}{p{0.12\textwidth}p{0.18\textwidth}p{0.24\textwidth}p{0.30\textwidth}}
 \toprule
 Data & Narzędzie/model & Cel użycia & Transkrypt / link / zakres \\
 \midrule
-06--12.11.2026 & Cursor / Composer & Konsultacja tematu, formalizacja RL, redakcja raportu & czat w Cursor; katalog \texttt{ai\_transcripts/} \\
+06.11.2026 & Grok Build (agent, model Claude Opus) & Konsultacja pomysłu i wybór tematu & Transkrypt w \texttt{ai\_transcripts/}; propozycja tematu i porównanie z innymi pomysłami \\
+12.11.2026 & Grok Build (agent, model Claude Opus) & Struktura repozytorium, redakcja rozdziałów 1--3 & Transkrypt w \texttt{ai\_transcripts/}; wstępna formalizacja MDP \\
+17.12.2026 & Grok Build (agent, model Claude Opus) & Implementacja środowiska, agentów, testów i eksperymentu; redakcja rozdziałów 1--5 & Transkrypt w \texttt{ai\_transcripts/}; wygenerowany kod źródłowy, projekt map, dobór hiperparametrów, tekst raportu \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Treść merytoryczna została sprawdzona i zaakceptowana przez autora projektu.
-Ostateczna odpowiedzialność za poprawność formalizacji i późniejszą implementację
-spoczywa na studencie.
+Kod wygenerowany przy wsparciu AI został uruchomiony i sprawdzony testami jednostkowymi
+oraz przez porównanie z najkrótszym rozwiązaniem wyznaczonym przez BFS. Autor projektu
+przeanalizował formalizację, funkcję nagrody i wyniki i odpowiada za ich poprawność
+oraz obronę. Tabela będzie uzupełniana na bieżąco w trakcie dalszej realizacji projektu.
 
 \section{Literatura}
 
 \begin{thebibliography}{9}
 \bibitem{sutton_barto}
 R. S. Sutton, A. G. Barto, \textit{Reinforcement Learning: An Introduction}, 2nd ed., MIT Press, 2018.
+\bibitem{watkins}
+C. J. C. H. Watkins, P. Dayan, \textit{Q-learning}, Machine Learning, 8(3--4), s.~279--292, 1992.
+\bibitem{gymnasium}
+Farama Foundation, \textit{Gymnasium documentation}, \url{https://gymnasium.farama.org/}, dostęp: 17.12.2026.
 \bibitem{zasady_projektu}
 Materiały przedmiotu \textit{Uczenie się ze wzmocnieniem}, WEiI PRz, zasady realizacji projektu, 2026/2027.
 \end{thebibliography}
